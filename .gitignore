@@ -1,21 +1,30 @@
-# Environment
-.env
+# Python
 __pycache__/
-*.pyc
-*.pyo
-
-# Logs
-logs/
-*.log
-
-# Virtual environment
+*.py[cod]
+*$py.class
 venv/
 .venv/
+.venv-1/
 
-# IDE
-.vscode/
-.idea/
+# Environment / Secrets
+.env
+.env.example
+*.env
 
-# OS
+# Data & Logs
+data/
+logs/
+bot_intraday.log
+backtest_report/
+screenshots/
+assets/
+
+# macOS
 .DS_Store
-Thumbs.db
+
+# Scratch Files
+.gemini/
+scratch/
+check_trigger.py
+test_2usd.py
+test_rsi20.py

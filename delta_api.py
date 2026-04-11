@@ -99,6 +99,8 @@ class DeltaExchangeAPI:
             try:
                 result = response.json()
             except json.JSONDecodeError:
+                if response.status_code == 404:
+                    return {"success": False, "error": {"code": "not_found", "message": "Endpoint not found"}}
                 logger.error(f"Malformed JSON response: {response.text}")
                 return {"success": False, "error": {"code": "malformed_json", "message": response.text}}
 
@@ -168,14 +170,64 @@ class DeltaExchangeAPI:
             end = now
         if start is None:
             start = end - (interval_secs * 50)
-
+        # India vs Global endpoint routing
+        is_india = "india" in str(self.base_url)
+        path = "/history/candles" if is_india else "/chart/history"
+        
         params = {
             "symbol": symbol,
             "resolution": api_resolution,
-            "start": str(start),
-            "end": str(end),
         }
-        return self._request("GET", "/history/candles", params=params)
+        if is_india:
+            params.update({"start": str(start), "end": str(end)})
+        else:
+            params.update({"from": str(start), "to": str(end)})
+            
+        try:
+            r = self._request("GET", path, params=params)
+            # v4.2 Hard Residency Guard: If India returns fewer than 250 candles, it's a shallow cache wall.
+            # We DISCARD the partial result and bridge to Global to fill the 500-bar residency requirement.
+            result_len = len(r.get("result", []))
+            if r.get("success") and result_len >= 250: 
+                return r
+            elif r.get("success"):
+                logger.warning(f"⚠️  [RESIDENCY GUARD] Regional cache shallow ({result_len} bars). Discarding and bridging to Global...")
+        except Exception as e:
+            logger.warning(f"Regional data fetch failed, bridging to Global: {e}")
+
+        # Global Fallback Bridge (High Fidelity)
+        try:
+            # v4.2 Global Sync: Remap Indian strings to Global numeric resolutions
+            global_res_map = {
+                "1m": "1", "3m": "3", "5m": "5", "15m": "15", "30m": "30",
+                "1h": "60", "2h": "120", "4h": "240", "1d": "1D"
+            }
+            # Use api_resolution for primary, but fallback to map if needed
+            global_res = global_res_map.get(resolution, global_res_map.get(api_resolution, "5"))
+
+            # Use Public V2 History endpoint on Global
+            global_url = "https://api.delta.exchange/v2/history/candles"
+            symbol_str = str(symbol)
+            fallback_symbol = "BTCUSDT" if "BTC" in symbol_str else symbol_str
+            
+            # Global V2 uses 'start'/'end' just like India but has much deeper history
+            global_params = {
+                "symbol": fallback_symbol,
+                "resolution": global_res,
+                "start": str(start),
+                "end": str(end)
+            }
+            
+            resp = requests.get(global_url, params=global_params, timeout=10)
+            if resp.status_code == 200:
+                res = resp.json().get("result")
+                if res and len(res) > 0:
+                    logger.info(f"🌐 Global Bridge Success: Pulled {len(res)} bars for {symbol} (Res: {global_res})")
+                    return {"success": True, "result": res}
+        except Exception as e:
+            logger.error(f"Global Bridge Failure: {e}")
+            
+        return {"success": False, "error": "All data sources exhausted"}
 
     def get_orderbook(self, product_id: int) -> Dict[str, Any]:
         """Get L2 orderbook."""
@@ -197,6 +249,13 @@ class DeltaExchangeAPI:
         if product_id:
             params["product_id"] = str(product_id)
         return self._request("GET", "/positions/margined", params=params, auth=True)
+
+    def get_orders(self, product_id: Optional[int] = None, state: str = "open") -> Dict[str, Any]:
+        """Get all orders, optionally filtered by product and state."""
+        params = {"state": state}
+        if product_id:
+            params["product_id"] = str(product_id)
+        return self._request("GET", "/orders", params=params, auth=True)
 
     def get_position(self, product_id: int) -> Dict[str, Any]:
         """Get a specific position."""
@@ -256,7 +315,9 @@ class DeltaExchangeAPI:
             body["client_order_id"] = client_order_id
 
         logger.info(f"Placing order: {side.upper()} {size} contracts @ {order_type}")
-        return self._request("POST", "/orders", data=body, auth=True)
+        result = self._request("POST", "/orders", data=body, auth=True)
+        logger.info(f"Order response: {result}")
+        return result
 
     def place_bracket_order(
         self,
@@ -315,6 +376,30 @@ class DeltaExchangeAPI:
         if product_id:
             params["product_id"] = str(product_id)
         return self._request("GET", "/orders/history", params=params, auth=True)
+
+    def get_fills(self, product_id: Optional[int] = None, page_size: int = 20) -> Dict[str, Any]:
+        """Get recent fills."""
+        params = {"page_size": str(page_size)}
+        if product_id:
+            params["product_id"] = str(product_id)
+        return self._request("GET", "/fills/history", params=params, auth=True)
+
+    def amend_order(self, order_id: int, product_id: int, **kwargs) -> Dict[str, Any]:
+        """
+        Amend an existing open order. Useful for trailing stops.
+        
+        Args:
+            order_id: ID of the order to amend
+            product_id: ID of the product
+            kwargs: Fields to update (e.g., stop_loss_price, limit_price)
+        """
+        body = {
+            "id": order_id,
+            "product_id": product_id,
+            **kwargs
+        }
+        logger.info(f"Amending order {order_id}: {kwargs}")
+        return self._request("PUT", "/orders", data=body, auth=True)
 
     # ─── Leverage ────────────────────────────────────────────────────
 

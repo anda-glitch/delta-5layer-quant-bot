@@ -23,7 +23,8 @@ class Config:
     # Trading
     symbol: str
     product_id: int
-    candle_resolution: str  # "5m" for 5m candles
+    candle_resolution: str       # Transition to 1h in v3
+    macro_resolution: str        # v3 Macro ratio (48h)
     leverage: int
     trading_capital: float  # Portfolio value in INR/USD
 
@@ -33,21 +34,37 @@ class Config:
     take_profit_pct: float
     stop_loss_pct: float
 
-    # Strategy — Quant layers
+    # Strategy — Quant layers V7.0 Profitable
     portfolio_value: float       # Same as trading_capital (alias)
     win_rate: float              # Kelly criterion calibrated win rate
     reward_risk: float           # Reward:Risk ratio
-    max_risk_pct: float          # Hard cap on per-trade risk (2%)
-    target_vol: float            # Daily vol target for sizing (2%)
-    composite_threshold: float   # Min |S| to trigger trade (0.50)
-    ofi_threshold: float         # OFI entry threshold (0.30)
-    hmm_confidence_min: float    # Min HMM posterior prob (0.65)
+    max_risk_pct: float          # Hard cap on per-trade risk (1% in v2)
+    target_vol: float            # Daily vol target for sizing (1.5% in v2)
+    composite_threshold: float   # V7.0: 0.45 (loosen from 0.65)
+    ofi_threshold: float         # default L3 threshold (0.30)
+    ofi_threshold_bear: float    # v3.5 strict L3 threshold (0.50)
+    hmm_confidence_min: float    # V7.0: 0.60 (loosen from 0.80)
+    kelly_fraction: float        # NEW: fraction of Kelly to bet (0.25)
+    vol_explosion_pct: float     # NEW: vol percentile to block trade (0.92)
+    adx_threshold: float         # V7.0: 10.0 (loosen from 12)
+    fixed_rr: float              # V7.0: Fixed 2.5 reward:risk
+    ema_trend_period: int        # V7.0: EMA200 trend filter
+    ou_z_threshold: float        # V7.0: 1.5 for sideways MR (loosen from 2.0)
+    rsi_period: int              # v3.2: RSI lookback (14)
+    rsi_overbought: float        # v3.2: Mirror short trigger (70.0)
+    rsi_oversold: float          # v3.2: Mirror long trigger (30.0)
+    mfi_overbought: float        # v3.3: Mirror short trigger (70.0)
+    mfi_oversold: float          # v3.3: Mirror long trigger (30.0)
+    pullback_entry: bool         # NEW: Support pullback entries in strong trends
 
     # Risk
     max_positions: int
     max_daily_trades: int
     trade_cooldown: int
-    daily_loss_limit: float      # Halt if daily PnL < -X% (6%)
+    daily_loss_limit: float      # Halt if daily PnL < -X%
+    consec_loss_halt: int
+    consec_loss_cooldown: int
+    liq_distance_guard: float
 
     # Logging
     log_level: str
@@ -74,7 +91,7 @@ def load_config() -> Config:
     else:
         base_url = "https://cdn-ind.testnet.deltaex.org"
 
-    trading_capital = float(os.getenv("TRADING_CAPITAL", "100"))
+    trading_capital = float(os.getenv("TRADING_CAPITAL", "100000"))  # Default 100k INR
 
     return Config(
         api_key=api_key,
@@ -83,6 +100,7 @@ def load_config() -> Config:
         symbol=os.getenv("SYMBOL", "BTCUSD"),
         product_id=int(os.getenv("PRODUCT_ID", "27")),
         candle_resolution=os.getenv("CANDLE_RESOLUTION", "5m"),
+        macro_resolution=os.getenv("MACRO_RESOLUTION", "48h"),
         leverage=int(os.getenv("LEVERAGE", "10")),
         trading_capital=trading_capital,
         # Legacy momentum
@@ -90,20 +108,36 @@ def load_config() -> Config:
         position_size_pct=float(os.getenv("POSITION_SIZE_PCT", "1.0")),
         take_profit_pct=float(os.getenv("TAKE_PROFIT_PCT", "0.005")),
         stop_loss_pct=float(os.getenv("STOP_LOSS_PCT", "0.003")),
-        # Quant layers
+        # Quant layers (v3.0 defaults)
         portfolio_value=trading_capital,
-        win_rate=float(os.getenv("WIN_RATE", "0.55")),
-        reward_risk=float(os.getenv("REWARD_RISK", "2.5")),
-        max_risk_pct=float(os.getenv("MAX_RISK_PCT", "0.02")),
-        target_vol=float(os.getenv("TARGET_VOL", "0.02")),
-        composite_threshold=float(os.getenv("COMPOSITE_THRESHOLD", "0.50")),
+        win_rate=float(os.getenv("WIN_RATE", "0.47")),
+        reward_risk=float(os.getenv("REWARD_RISK", "1.85")),
+        max_risk_pct=float(os.getenv("MAX_RISK_PCT", "0.010")),
+        target_vol=float(os.getenv("TARGET_VOL", "0.015")),
+        composite_threshold=float(os.getenv("COMPOSITE_THRESHOLD", "0.45")),
+        fixed_rr=float(os.getenv("FIXED_RR", "2.5")),
+        ema_trend_period=int(os.getenv("EMA_TREND_PERIOD", "200")),
         ofi_threshold=float(os.getenv("OFI_THRESHOLD", "0.30")),
-        hmm_confidence_min=float(os.getenv("HMM_CONFIDENCE_MIN", "0.65")),
-        # Risk
+        ofi_threshold_bear=float(os.getenv("OFI_THRESHOLD_BEAR", "0.50")),
+        hmm_confidence_min=float(os.getenv("HMM_CONFIDENCE_MIN", "0.60")),
+        kelly_fraction=float(os.getenv("KELLY_FRACTION", "0.25")),
+        vol_explosion_pct=float(os.getenv("VOL_EXPLOSION_PCT", "0.95")),
+        adx_threshold=float(os.getenv("ADX_THRESHOLD", "10.0")),
+        ou_z_threshold=float(os.getenv("OU_Z_THRESHOLD", "1.5")),
+        rsi_period=int(os.getenv("RSI_PERIOD", "14")),
+        rsi_overbought=float(os.getenv("RSI_OVERBOUGHT", "70.0")),
+        rsi_oversold=float(os.getenv("RSI_OVERSOLD", "30.0")),
+        mfi_overbought=float(os.getenv("MFI_OVERBOUGHT", "70.0")),
+        mfi_oversold=float(os.getenv("MFI_OVERSOLD", "30.0")),
+        daily_loss_limit=float(os.getenv("DAILY_LOSS_LIMIT", "0.05")),
+        # Risk (v2.0 defaults)
         max_positions=int(os.getenv("MAX_POSITIONS", "1")),
-        max_daily_trades=int(os.getenv("MAX_DAILY_TRADES", "50")),
-        trade_cooldown=int(os.getenv("TRADE_COOLDOWN", "60")),
-        daily_loss_limit=float(os.getenv("DAILY_LOSS_LIMIT", "0.06")),
+        max_daily_trades=int(os.getenv("MAX_DAILY_TRADES", "8")),
+        trade_cooldown=int(os.getenv("TRADE_COOLDOWN", "300")),
+        consec_loss_halt=int(os.getenv("CONSEC_LOSS_HALT", "3")),
+        consec_loss_cooldown=int(os.getenv("CONSEC_LOSS_COOLDOWN", "14400")),
+        liq_distance_guard=float(os.getenv("LIQ_DISTANCE_GUARD", "0.15")),
+        pullback_entry=os.getenv("PULLBACK_ENTRY", "false").lower() == "true",
         # Logging
         log_level=os.getenv("LOG_LEVEL", "INFO"),
     )

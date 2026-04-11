@@ -1,0 +1,38 @@
+03:44:14 | API credentials not set — running in DRY-RUN mode
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+━━━━━━━━━━━━━━━━━━━━━━
+  ⚡ DELTA EXCHANGE BTCUSD 
+TRADING BOT
+  📊 Strategy: 5-Layer Quant
+(HMM+GARCH+OFI+Kalman+Kelly)
+  ⚠  DRY-RUN MODE — No real 
+orders will be placed
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+━━━━━━━━━━━━━━━━━━━━━━
+
+Polling every 300s (5m 
+candles)
+Press Ctrl+C to stop
+
+
+⚠ Shutting down 
+gracefully...
+╔══════════════════════════╗
+║   ⚡ DELTA EXCHANGE      ║
+╚══════════════════════════╝
+╭─ 📊 S─╮╭─ ⚡ Live Status─╮
+│       ││   Pr…    —      │
+│       ││   Ca…    0.0…   │
+│       ││   Mo…           │
+│       │╰─────────────────╯
+│       │╭─ 📋 Trade Log ──╮
+│       ││                 │
+│       ││                 │
+╰───────╯╰─────────────────╯
+Bot stopped.
+
+Session Summary:
+  Total ticks: 1
+  Trades executed: 0
+  Uptime: 0:00:02.013482
