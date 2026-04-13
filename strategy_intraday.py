@@ -56,7 +56,7 @@ class IntradayStrategy:
         self.stop_atr = 1.5           # Tighter stops for divergence
         self.tp_rr = 4.0              # 4:1 RR — the winning config
         self.risk_per_trade = float(os.getenv("RISK_PER_TRADE", "0.01"))
-        self.max_hold_bars = 16       # Fewer bars on 1H (~16 hours)
+        self.max_hold_bars = 168      # Hold for up to 1 week (168 hours)
         self.min_bars_between = 3
         self.adx_threshold = 0.0      # No ADX filter (divergence works in ranging)
         self.cooldown_after_loss = 2
@@ -259,8 +259,11 @@ class IntradayStrategy:
 
                 self.bar_counter += 1
 
-                # Fetch 1H candles
-                candles_resp = self.api.get_candles(self.config.symbol, "1h", 300)
+                # Fetch 1H candles (300 hours of history)
+                import time as _time
+                _end = int(_time.time())
+                _start = _end - (300 * 3600)  # 300 hours back
+                candles_resp = self.api.get_candles(self.config.symbol, "1h", start=_start, end=_end)
                 if not candles_resp.get("success"):
                     err = candles_resp.get("error", "No data")
                     status["error"] = err
@@ -268,7 +271,7 @@ class IntradayStrategy:
                     return status
 
                 res = candles_resp.get("result", [])
-                if not isinstance(res, list) or len(res) < 100:
+                if not isinstance(res, list) or len(res) < 30:
                     status["error"] = "Insufficient candle data"
                     return status
 
@@ -323,7 +326,15 @@ class IntradayStrategy:
                 else:
                     self.layer_state["api_connected"] = False
                     err_code = pos_resp.get("error", {}).get("code") if isinstance(pos_resp.get("error"), dict) else pos_resp.get("error")
-                    self.layer_state["error"] = f"Private API Error: {err_code}"
+                    if err_code == "ip_not_whitelisted_for_api_key":
+                        self.layer_state["error"] = "IP BLOCKED — Whitelist required"
+                        self.layer_state["action_status"] = "IP BLOCKED"
+                        self.layer_state["action_reason"] = "Your IP changed. Update Delta API settings."
+                        status["action"] = "IP BLOCKED"
+                    else:
+                        self.layer_state["error"] = f"Private API Error: {err_code}"
+                        self.layer_state["action_status"] = "API ERROR"
+                        self.layer_state["action_reason"] = str(err_code)
                     status["error"] = self.layer_state["error"]
 
                 # ── Compute Indicators ──

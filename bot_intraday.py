@@ -115,7 +115,7 @@ class Dashboard:
         daily_trades = self.strategy.daily_trade_count
         cooldown = self.strategy.cooldown_until
 
-        MAX_HOLD = 16
+        MAX_HOLD = 168
         MAX_DAILY = 4
 
         def _row(table, label, current, minimum, passed, fmt_current, fmt_min):

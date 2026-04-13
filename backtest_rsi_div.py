@@ -25,7 +25,7 @@ class Trade:
 
 
 class RSIDivergenceBacktest:
-    def __init__(self, capital=10.0):
+    def __init__(self, capital=100.0):
         self.initial_capital = capital
         self.leverage = 150
         self.contract_value = 0.001
@@ -48,9 +48,9 @@ class RSIDivergenceBacktest:
 
         # Risk
         self.stop_atr_mult = 1.5
-        self.tp_rr = 3.0
+        self.tp_rr = 4.0
         self.risk_per_trade = 0.01
-        self.max_hold = 16
+        self.max_hold = 168
         self.max_daily_trades = 4
         self.min_bars_between = 3
         self.cooldown_mins = 15
@@ -271,7 +271,7 @@ if __name__ == "__main__":
 
         results = []
         for sa, rr, rsi_p, dlb, ucvd, adx, ta, label in configs:
-            bt = RSIDivergenceBacktest(capital=10.0)
+            bt = RSIDivergenceBacktest(capital=100.0)
             bt.stop_atr_mult = sa; bt.tp_rr = rr; bt.rsi_period = rsi_p
             bt.div_lookback = dlb; bt.use_cvd = ucvd; bt.adx_min = adx
             bt.require_trend_align = ta
@@ -296,7 +296,7 @@ if __name__ == "__main__":
         if results and results[0][0] > 0:
             best = results[0]
             print(f'\n  🏆 WINNER: {best[1]}')
-            bt = RSIDivergenceBacktest(capital=10.0)
+            bt = RSIDivergenceBacktest(capital=100.0)
             bt.stop_atr_mult=best[7]; bt.tp_rr=best[8]; bt.rsi_period=best[9]
             bt.div_lookback=best[10]; bt.use_cvd=best[11]; bt.adx_min=best[12]
             bt.require_trend_align=best[13]

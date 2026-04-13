@@ -28,14 +28,35 @@ class DeltaExchangeAPI:
             "User-Agent": "python-delta-bot/1.0",
         })
         self.dry_run = not (api_key and api_secret)
+        self.time_offset = 0
+        if not self.dry_run:
+            self._sync_time()
+        
         if self.dry_run:
             logger.warning("API credentials not set — running in DRY-RUN mode")
 
     # ─── Authentication ──────────────────────────────────────────────
 
+    def _sync_time(self):
+        """Calculate offset between local clock and server clock."""
+        try:
+            # Using public products endpoint to get server time from headers
+            resp = requests.get(f"{self.base_url}/v2/products", timeout=5)
+            server_date = resp.headers.get("Date")
+            if server_date:
+                # Parse GMT string: Sat, 11 Apr 2026 09:19:40 GMT
+                from email.utils import parsedate_to_datetime
+                server_dt = parsedate_to_datetime(server_date)
+                server_ts = int(server_dt.timestamp())
+                local_ts = int(time.time())
+                self.time_offset = server_ts - local_ts
+                logger.info(f"🕒 Clock sync: Offset {self.time_offset}s (Server: {server_ts}, Local: {local_ts})")
+        except Exception as e:
+            logger.warning(f"Clock sync failed: {e}. Using local time.")
+
     def _generate_signature(self, method: str, path: str, query_string: str = "", payload: str = "") -> Dict[str, str]:
-        """Generate HMAC-SHA256 signature for authenticated requests."""
-        timestamp = str(int(time.time()))
+        """Generate HMAC-SHA256 signature with clock-drift adjustment."""
+        timestamp = str(int(time.time() + self.time_offset))
         signature_data = method + timestamp + path + query_string + payload
         signature = hmac.new(
             bytes(self.api_secret, "utf-8"),
@@ -106,6 +127,22 @@ class DeltaExchangeAPI:
 
             if not result.get("success", False):
                 error = result.get("error", {})
+                
+                # AUTO-CORRECTION: Handle clock drift / expired signature
+                if error.get("code") == "expired_signature" and not getattr(self, "_retrying", False):
+                    server_time = error.get("context", {}).get("server_time")
+                    if server_time:
+                        old_offset = self.time_offset
+                        self.time_offset = int(server_time) - int(time.time())
+                        logger.warning(f"⏰ Signature expired! Auto-correcting clock drift: {old_offset}s -> {self.time_offset}s. Retrying...")
+                        
+                        # Mark so we don't recursive loop
+                        self._retrying = True
+                        try:
+                            return self._request(method, path, params, data, auth)
+                        finally:
+                            self._retrying = False
+                
                 logger.error(f"API Error: {error}")
 
             return result
@@ -185,10 +222,10 @@ class DeltaExchangeAPI:
             
         try:
             r = self._request("GET", path, params=params)
-            # v4.2 Hard Residency Guard: If India returns fewer than 250 candles, it's a shallow cache wall.
-            # We DISCARD the partial result and bridge to Global to fill the 500-bar residency requirement.
+            # v4.2 Hard Residency Guard: If India returns very few candles, bridge to Global.
+            # Lowered from 250 to 50 to support 1H timeframe (India returns ~50-100 bars for 1H).
             result_len = len(r.get("result", []))
-            if r.get("success") and result_len >= 250: 
+            if r.get("success") and result_len >= 50: 
                 return r
             elif r.get("success"):
                 logger.warning(f"⚠️  [RESIDENCY GUARD] Regional cache shallow ({result_len} bars). Discarding and bridging to Global...")
